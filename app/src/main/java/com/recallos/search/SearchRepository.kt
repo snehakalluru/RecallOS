@@ -1,8 +1,8 @@
 package com.recallos.search
 
+import android.util.Log
 import com.recallos.data.MemoryItem
 import com.recallos.data.MemoryItemDao
-import android.util.Log
 import kotlinx.coroutines.flow.first
 import kotlin.math.sqrt
 
@@ -21,10 +21,14 @@ class SearchRepository(
     suspend fun rankedSemanticSearch(query: String, topK: Int = 5): List<SearchResult> {
         if (query.isBlank() || topK <= 0) return emptyList()
 
+        val tokenResults = tokenFallback(query, topK)
+        if (tokenResults.isNotEmpty()) return tokenResults
+
         val queryVector = runCatching { embeddingEngine.embed(query) }
             .onFailure { Log.e(TAG, "Query embedding failed; using keyword fallback", it) }
             .getOrNull()
             ?: return keywordFallback(query, topK)
+
         val semanticResults = dao.findEmbeddedItems()
             .mapNotNull { item ->
                 runCatching {
@@ -36,21 +40,7 @@ class SearchRepository(
             .sortedByDescending(SearchResult::similarity)
             .take(topK)
 
-        val tokenResults = tokenFallback(query, topK)
-        if (tokenResults.isNotEmpty()) return tokenResults
-
-        val bestSemanticScore = semanticResults.firstOrNull()?.similarity ?: 0f
-        if (bestSemanticScore >= SEMANTIC_MATCH_THRESHOLD) {
-            val secondSemanticScore = semanticResults.getOrNull(1)?.similarity ?: 0f
-            val scoreSpread = bestSemanticScore - secondSemanticScore
-            if (scoreSpread < SEMANTIC_SPREAD_THRESHOLD) return emptyList()
-            val relevanceFloor = maxOf(SEMANTIC_MATCH_THRESHOLD, bestSemanticScore * 0.72f)
-            return semanticResults.filter { it.similarity >= relevanceFloor }
-        }
-
-        return semanticResults.filter { it.similarity >= SEMANTIC_MATCH_THRESHOLD }
-            .ifEmpty { keywordFallback(query, topK) }
-            .take(topK)
+        return semanticResults.ifEmpty { keywordFallback(query, topK) }
     }
 
     private suspend fun keywordFallback(query: String, topK: Int): List<SearchResult> =
@@ -117,8 +107,6 @@ class SearchRepository(
 
     private companion object {
         const val TAG = "RecallOSSearch"
-        const val SEMANTIC_MATCH_THRESHOLD = 0.25f
-        const val SEMANTIC_SPREAD_THRESHOLD = 0.03f
         const val TOKEN_MATCH_THRESHOLD = 0.25f
         val STOP_WORDS = setOf(
             "the", "and", "for", "find", "show", "with", "that", "this", "from", "about",

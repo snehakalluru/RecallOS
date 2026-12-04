@@ -13,4 +13,5 @@ data class MemoryItemFts(
     val rowId: Long,
     val rawOcrText: String,
     val caption: String?,
+    val visualCaption: String?,
 )

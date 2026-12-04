@@ -16,10 +16,13 @@ class LocalLlmEngine(
         "models/gemma-3-1b-it-int4.task",
     )
 
+    fun isAvailable(): Boolean = modelFile.isFile
+
     suspend fun synthesizeAnswer(
         query: String,
         topResults: List<MemoryItem>,
-    ): String = withContext(Dispatchers.Default) {
+    ): String = MediaPipeGenAiLoadGate.runExclusive {
+        withContext(Dispatchers.Default) {
         require(query.isNotBlank()) { "Query must not be blank." }
         require(topResults.isNotEmpty()) { "At least one search result is required." }
         check(modelFile.isFile) {
@@ -50,21 +53,26 @@ class LocalLlmEngine(
             } finally {
                 session.close()
             }
-        } finally {
-            inference.close()
-        }
+            } finally {
+                inference.close()
+            }
+        }.trim()
     }
 
     private fun buildPrompt(query: String, results: List<MemoryItem>): String = buildString {
-        appendLine("Answer the user's question using ONLY the evidence below. Cite which screenshot each fact came from.")
+        appendLine("Answer the user's question using ONLY the evidence below.")
+        appendLine("Use both OCR evidence and visual evidence when relevant.")
+        appendLine("If the answer comes from a visual description rather than OCR, say that plainly.")
+        appendLine("Cite the screenshot number that supports the answer.")
         appendLine("Question: $query")
         appendLine("Evidence:")
         results.forEachIndexed { index, item ->
             appendLine(
-                "${index + 1}. [${item.caption.orEmpty()}] " +
-                    "Visual: ${item.visualCaption.orEmpty()} OCR: ${item.rawOcrText}"
+                "Screenshot ${index + 1}. Caption: [${item.caption.orEmpty()}]. " +
+                    "Tags: ${item.tags}. Visual evidence: ${item.visualCaption.orEmpty()}. " +
+                    "OCR evidence: ${item.rawOcrText}"
             )
         }
-        appendLine("Answer concisely, and end with 'Source: [n]' referencing which evidence item supports your answer.")
+        appendLine("Answer in 1-3 sentences, and end with exactly: Source: [n]")
     }
 }

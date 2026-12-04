@@ -19,7 +19,8 @@ class VisualCaptionEngine(
         "models/gemma-3n-E2B-it-int4.litertlm",
     )
 
-    suspend fun caption(imageUri: Uri): String = withContext(Dispatchers.Default) {
+    suspend fun caption(imageUri: Uri): String = MediaPipeGenAiLoadGate.runExclusive {
+        withContext(Dispatchers.Default) {
         check(modelFile.isFile) {
             "Vision model is missing. Push it to ${modelFile.absolutePath} before the demo."
         }
@@ -60,7 +61,10 @@ class VisualCaptionEngine(
             inference.close()
             bitmap.recycle()
         }
+        }
     }
+
+    fun close() = Unit
 
     companion object {
         private const val PROMPT =
