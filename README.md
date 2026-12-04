@@ -1,6 +1,15 @@
 # RecallOS
 
-Native Android memory capture demo built with Kotlin and Jetpack Compose.
+## Your Phone's Second Brain
+
+Built for **iQOO Hackathon 2026**, RecallOS is a native Android prototype exploring
+an on-device, privacy-first memory layer for the information people save on their
+phones. The hackathon vision is to help users reconnect context across screenshots,
+photos, PDFs, voice, and notes instead of searching each format separately.
+
+The current demo supports image and PDF OCR, typed notes, dictated voice transcripts,
+local text embeddings, and evidence-based memory search. Raw voice recording ingestion,
+the memory graph, and action-item extraction remain future work.
 
 ## Build
 
