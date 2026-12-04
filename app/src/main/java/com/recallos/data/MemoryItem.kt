@@ -21,4 +21,7 @@ data class MemoryItem(
 
 enum class SourceType {
     SCREENSHOT,
+    PDF,
+    NOTE,
+    VOICE_TRANSCRIPT,
 }

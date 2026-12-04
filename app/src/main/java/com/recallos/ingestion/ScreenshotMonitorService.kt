@@ -83,7 +83,7 @@ class ScreenshotMonitorService : Service() {
                     runCatching {
                         val repository = ImageIngestionRepository(applicationContext)
                         val memoryId = repository.saveImageForProcessing(uri)
-                        repository.processMemoryItem(memoryId)
+                        repository.enqueueProcessing(memoryId)
                     }
                 }
                 lastId = maxOf(lastId, id)

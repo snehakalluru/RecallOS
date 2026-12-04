@@ -1,4 +1,4 @@
-package com.recallos.ui
+﻿package com.recallos.ui
 
 import android.Manifest
 import android.content.Intent
@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.recallos.data.RecallOsDatabase
+import com.recallos.data.SourceType
 import com.recallos.llm.LocalLlmEngine
 import com.recallos.search.EmbeddingEngine
 import com.recallos.search.SearchRepository
@@ -90,7 +93,7 @@ fun SearchScreen() {
                     runCatching {
                         llmEngine.synthesizeAnswer(searchText, rankedResults.map(SearchResult::item))
                     }.onSuccess { generatedAnswer ->
-                        answer = generatedAnswer
+                        answer = generatedAnswer.ifBlank { null }
                         citedSource = sourceNumber(generatedAnswer)
                     }.onFailure {
                         Log.w("RecallOSSearch", "Local answer synthesis unavailable", it)
@@ -211,11 +214,16 @@ fun SearchScreen() {
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                    SearchResultRow(result, source - 1, citedSource)
+                    SearchResultRow(
+                        result = result,
+                        resultIndex = source - 1,
+                        citedSource = citedSource,
+                        onOpen = { previewItem = result.item },
+                    )
                 }
             }
         } else if (results.isEmpty() && query.isNotBlank()) {
-            Text("No matching screenshots")
+            Text("No matching memories")
         }
 
         LazyColumn(
@@ -254,7 +262,9 @@ fun SearchScreen() {
                     }
                 }
                 val previewBitmap = remember(item.sourceUri) {
-                    BitmapFactory.decodeFile(Uri.parse(item.sourceUri).path)
+                    if (item.sourceType == SourceType.SCREENSHOT) {
+                        BitmapFactory.decodeFile(Uri.parse(item.sourceUri).path)
+                    } else null
                 }
                 if (previewBitmap != null) {
                     Image(
@@ -265,7 +275,13 @@ fun SearchScreen() {
                             .weight(1f),
                     )
                 } else {
-                    Text("Screenshot unavailable")
+                    Text(
+                        text = item.rawOcrText.ifBlank { "No text was extracted from this memory." },
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    )
                 }
             }
         }
@@ -280,7 +296,9 @@ private fun SearchResultRow(
     onOpen: (() -> Unit)? = null,
 ) {
     val bitmap = remember(result.item.sourceUri) {
-        BitmapFactory.decodeFile(Uri.parse(result.item.sourceUri).path)
+        if (result.item.sourceType == SourceType.SCREENSHOT) {
+            BitmapFactory.decodeFile(Uri.parse(result.item.sourceUri).path)
+        } else null
     }
     Modifier.clickable(onClick = { onOpen?.invoke() }).let { clickModifier ->
         ListItem(
@@ -303,30 +321,59 @@ private fun SearchResultRow(
             },
             headlineContent = {
                 Text(
-                    text = result.item.caption?.ifBlank { "Untitled screenshot" }
-                        ?: "Untitled screenshot",
+                    text = result.item.caption?.ifBlank { result.item.sourceType.displayName() }
+                        ?: result.item.sourceType.displayName(),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             },
             supportingContent = {
-                Text(
-                    text = buildString {
-                        append(result.item.visualCaption ?: "No visual description yet")
-                        if (result.item.tags.isNotBlank()) {
-                            append("\nType: ")
-                            append(result.item.tags.replace(',', ' '))
-                        }
-                        append("\nSimilarity ")
-                        append((result.similarity * 100).coerceAtLeast(0f).formatScore())
-                        append("\nTap to open")
-                    },
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "OCR: ${result.item.rawOcrText.toSnippet()}",
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (result.item.visualCaption?.isNotBlank() == true) {
+                        Text(
+                            text = "Visual: ${result.item.visualCaption.orEmpty().toSnippet()}",
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = buildString {
+                            if (result.item.tags.isNotBlank()) {
+                                append("Type: ")
+                                append(result.item.tags.replace(',', ' '))
+                                append("  ")
+                            }
+                            append("Similarity ")
+                            append((result.similarity * 100).coerceAtLeast(0f).formatScore())
+                            append("  Tap to view")
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = RecallMuted,
+                    )
+                }
             },
         )
     }
+}
+
+private fun SourceType.displayName(): String = when (this) {
+    SourceType.SCREENSHOT -> "Untitled screenshot"
+    SourceType.PDF -> "PDF document"
+    SourceType.NOTE -> "Note"
+    SourceType.VOICE_TRANSCRIPT -> "Voice note"
+}
+
+private fun String.toSnippet(maxLength: Int = 160): String {
+    val normalized = trim().replace(Regex("\\s+"), " ")
+    if (normalized.isBlank() || normalized == "PROCESSING") return "No readable text"
+    return if (normalized.length <= maxLength) normalized else normalized.take(maxLength - 1) + "..."
 }
 
 private fun Float.formatScore(): String = "%.1f".format(this)

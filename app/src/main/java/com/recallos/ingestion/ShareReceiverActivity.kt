@@ -12,8 +12,8 @@ class ShareReceiverActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val imageUris = intent.sharedImageUris()
-        if (imageUris.isEmpty()) {
+        val sharedUris = intent.sharedUris()
+        if (sharedUris.isEmpty()) {
             finish()
             return
         }
@@ -21,9 +21,13 @@ class ShareReceiverActivity : ComponentActivity() {
         lifecycleScope.launch {
             runCatching {
                 val repository = ImageIngestionRepository(applicationContext)
-                imageUris.forEach { imageUri ->
-                    val memoryId = repository.saveImageForProcessing(imageUri)
-                    repository.processMemoryItem(memoryId)
+                sharedUris.forEach { uri ->
+                    val memoryId = if (contentResolver.getType(uri) == "application/pdf") {
+                        repository.savePdfForProcessing(uri)
+                    } else {
+                        repository.saveImageForProcessing(uri)
+                    }
+                    repository.enqueueProcessing(memoryId)
                 }
             }.onSuccess {
                 Toast.makeText(applicationContext, "Saved to RecallOS", Toast.LENGTH_SHORT).show()
@@ -40,7 +44,7 @@ class ShareReceiverActivity : ComponentActivity() {
         }
     }
 
-    private fun Intent.sharedImageUris(): List<Uri> {
+    private fun Intent.sharedUris(): List<Uri> {
         val uris = buildList {
             if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
                 @Suppress("DEPRECATION")

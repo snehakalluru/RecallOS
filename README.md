@@ -13,12 +13,17 @@ emulator. The project uses `minSdk 26`, `compileSdk 37`, and `targetSdk 37`.
 
 ## Demo flow
 
-- Open Capture and choose **Add screenshot**, or share an image from another app.
-- RecallOS copies the image into private storage, inserts a `MemoryItem`, and runs
-	ML Kit on-device OCR followed by MediaPipe text embeddings.
+- Open Capture to add an image, import a PDF, write a note, or dictate a voice note.
+- RecallOS copies imported media into app-private storage. Images use ML Kit OCR;
+  PDFs are rendered page by page and read with the same on-device OCR engine.
+- Notes and dictated voice transcripts are stored as text memories and indexed for
+  keyword and semantic search. Voice transcription uses the Android speech service;
+  offline availability depends on the device's installed language model.
+- New image and PDF captures are queued through WorkManager. The screenshot
+  monitor continues to use the existing iQOO-tested MediaStore capture path.
 - In debug builds, use **Load demo data** to index the bundled 16 OCR-friendly samples.
-- Search by text or use the microphone button. Search uses cosine similarity with
-	Room FTS4 as the keyword fallback.
+- Search by text or use the microphone button. Search combines token matching,
+  Room FTS4 and cosine similarity over on-device text embeddings.
 
 ## Optional local LLM
 
@@ -26,6 +31,22 @@ Search works without the LLM model. To enable synthesized answers, follow
 [MODEL_SETUP.md](MODEL_SETUP.md) and place the compatible Gemma `.task` model at
 `files/models/gemma-3-1b-it-int4.task` in app-private storage. Missing models fall
 back to raw search results.
+
+## Current scope and device handoff
+
+The laptop-verifiable prototype supports image and PDF OCR, text notes, dictated
+voice transcripts, local text embeddings, and searchable evidence. It does not yet
+store raw voice recordings, parse editable PDF structure, extract a memory graph or
+action items, or adapt indexing to thermal state. Automatic visual captioning remains
+disabled because the existing iQOO device/runtime combination native-aborted while
+loading its vision model; see [MODEL_SETUP.md](MODEL_SETUP.md).
+
+No Android emulator is included in this workspace. After building on the laptop,
+install the debug APK on the iQOO phone and validate image sharing, screenshot
+monitoring and permissions, PDF page OCR, offline speech recognition, background
+WorkManager completion, search quality, and the local Gemma answer model. Keep the
+visual-captioning flag disabled unless the exact vision model and MediaPipe runtime
+are validated on that phone.
 
 ## Demo asset generation
 
