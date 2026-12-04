@@ -2,14 +2,61 @@
 
 ## Your Phone's Second Brain
 
-Built for **iQOO Hackathon 2026**, RecallOS is a native Android prototype exploring
-an on-device, privacy-first memory layer for the information people save on their
-phones. The hackathon vision is to help users reconnect context across screenshots,
-photos, PDFs, voice, and notes instead of searching each format separately.
+Built for **iQOO Hackathon 2026**, RecallOS is a native Android prototype that explores
+the phone as a private, on-device memory assistant. Its goal is to help people find
+information by what they remember about it, even when they do not remember which app
+or file contains it.
 
-The current demo supports image and PDF OCR, typed notes, dictated voice transcripts,
-local text embeddings, and evidence-based memory search. Raw voice recording ingestion,
-the memory graph, and action-item extraction remain future work.
+## Purpose and solution
+
+Phones collect useful details across screenshots, photos, PDFs, voice notes, and
+written notes, but those details are often difficult to search together. RecallOS
+adds a searchable memory layer over user-provided captures: it extracts or accepts
+text, indexes the content locally, and returns matching memories with their source
+evidence.
+
+The hackathon vision is cross-format recall: ask a natural-language question and
+connect relevant details across different memories. The current prototype supports
+image and PDF OCR, typed notes, dictated voice transcripts, on-device text embeddings,
+and evidence-based search. Voice dictation uses Android's speech service, so offline
+recognition depends on the speech service and language model installed on the device.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Image picker, shared image, screenshot monitor] --> B[Copy image to app-private files]
+    C[PDF picker or shared PDF] --> D[Copy PDF to app-private files]
+    E[Typed note] --> G[Text memory]
+    F[Dictated voice note] --> H[Android speech service returns transcript]
+    H --> G
+    B --> I[WorkManager indexing]
+    D --> I
+    I --> J{Source type}
+    J -->|Image| K[ML Kit OCR]
+    J -->|PDF| L[Android PdfRenderer page images, then ML Kit OCR]
+    K --> M[Tags and text embedding]
+    L --> M
+    G --> M
+    M --> N[Room and SQLite]
+    N --> N1[Memory metadata and source path]
+    N --> N2[FTS4 text index]
+    N --> N3[Embedding vector]
+    O[Search query] --> P[Token matches]
+    P -->|No token match| Q[Cosine similarity over embeddings]
+    Q -->|No semantic results or embedding unavailable| R[FTS4 fallback]
+    P --> S[Matching memories and source evidence]
+    Q --> S
+    R --> S
+    S --> T[Optional local Gemma answer]
+```
+
+Imported image and PDF files are copied to app-private storage; Room stores their
+metadata and paths rather than the media bytes. Image and PDF OCR, text embeddings,
+and optional answer generation run on-device. The Gemma answer model is optional and
+must be installed separately. Automatic visual captioning remains disabled because
+the current iQOO device/runtime combination previously native-aborted while loading
+the vision model. See [MODEL_SETUP.md](MODEL_SETUP.md) before enabling it.
 
 ## Build
 
@@ -22,40 +69,35 @@ emulator. The project uses `minSdk 26`, `compileSdk 37`, and `targetSdk 37`.
 
 ## Demo flow
 
-- Open Capture to add an image, import a PDF, write a note, or dictate a voice note.
-- RecallOS copies imported media into app-private storage. Images use ML Kit OCR;
-  PDFs are rendered page by page and read with the same on-device OCR engine.
-- Notes and dictated voice transcripts are stored as text memories and indexed for
-  keyword and semantic search. Voice transcription uses the Android speech service;
-  offline availability depends on the device's installed language model.
-- New image and PDF captures are queued through WorkManager. The screenshot
-  monitor continues to use the existing iQOO-tested MediaStore capture path.
-- In debug builds, use **Load demo data** to index the bundled 16 OCR-friendly samples.
-- Search by text or use the microphone button. Search combines token matching,
-  Room FTS4 and cosine similarity over on-device text embeddings.
+- On Capture, add an image, import a PDF, write a note, or dictate a voice note.
+- New image and PDF captures are queued through WorkManager. The screenshot monitor
+  watches the existing MediaStore screenshot path and queues matching captures.
+- In debug builds, choose **Load demo data** to index the bundled 16 OCR-friendly
+  sample images.
+- Search by text or use the microphone button. Matching results show OCR evidence,
+  source type, tags, and similarity. If the Gemma model is installed, RecallOS can
+  also generate an answer that points to a retrieved source.
 
-## Optional local LLM
+## Future improvements
 
-Search works without the LLM model. To enable synthesized answers, follow
-[MODEL_SETUP.md](MODEL_SETUP.md) and place the compatible Gemma `.task` model at
-`files/models/gemma-3-1b-it-int4.task` in app-private storage. Missing models fall
-back to raw search results.
+- Add voice recording storage and a verified, fully on-device transcription path.
+- Parse text-native PDFs directly and combine that with OCR for scanned pages.
+- Extract dates, people, amounts, topics, and action items; connect shared entities
+  into a lightweight memory graph.
+- Improve retrieval by combining lexical and semantic scores and adding evidence-aware
+  reranking and citation checks.
+- Prioritize recent captures and adapt background indexing to battery, charging,
+  memory pressure, and device thermal state.
+- Validate the database migration, screenshot permissions, offline speech, indexing,
+  and optional Gemma inference on the target iQOO device.
 
 ## Current scope and device handoff
 
-The laptop-verifiable prototype supports image and PDF OCR, text notes, dictated
-voice transcripts, local text embeddings, and searchable evidence. It does not yet
-store raw voice recordings, parse editable PDF structure, extract a memory graph or
-action items, or adapt indexing to thermal state. Automatic visual captioning remains
-disabled because the existing iQOO device/runtime combination native-aborted while
-loading its vision model; see [MODEL_SETUP.md](MODEL_SETUP.md).
-
-No Android emulator is included in this workspace. After building on the laptop,
-install the debug APK on the iQOO phone and validate image sharing, screenshot
-monitoring and permissions, PDF page OCR, offline speech recognition, background
-WorkManager completion, search quality, and the local Gemma answer model. Keep the
-visual-captioning flag disabled unless the exact vision model and MediaPipe runtime
-are validated on that phone.
+Raw voice recordings, structured PDF parsing, entity and action extraction, memory
+graph links, and thermal-aware scheduling are not implemented yet. No Android emulator
+is included in this workspace, so the APK still needs hands-on checks on the iQOO
+phone. Keep visual captioning disabled unless the exact model and MediaPipe runtime
+are validated on that device.
 
 ## Demo asset generation
 
